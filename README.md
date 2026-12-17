@@ -94,7 +94,7 @@ O controle do Astro é realizado através de uma rede Wi-Fi gerada pelo próprio
 ```text
 carrinho-rc/
 ├── README.md                           # Documentação geral do projeto
-├── antigos/                            # Arquivos que não são mais usados (só para consulta)
+├── legacy/                             # Arquivos que não são mais usados (só para consulta)
 │   ├── CONEXÃO DO CARRINHO RC.fzz      # Esquema antigo: ESP32 de 30 pinos e 1 L298N
 │   └── conexões_cad.png                # Imagem do esquema antigo
 ├── hardware/
