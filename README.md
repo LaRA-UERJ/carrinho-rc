@@ -94,13 +94,16 @@ O controle do Astro é realizado através de uma rede Wi-Fi gerada pelo próprio
 ```text
 carrinho-rc/
 ├── README.md                           # Documentação geral do projeto
+├── antigos/                            # Arquivos que não são mais usados (só para consulta)
+│   ├── CONEXÃO DO CARRINHO RC.fzz      # Esquema antigo: ESP32 de 30 pinos e 1 L298N
+│   └── conexões_cad.png                # Imagem do esquema antigo
 ├── hardware/
 │   ├── cad/
-│   │   └── CONEXÃO DO CARRINHO RC.fzz  # Esquema elétrico e montagem (Fritzing)
+│   │   └── CONEXÃO DO CARRINHO RC - 2 pontes e encoder.fzz  # Esquema atual (Fritzing): ESP32 de 38 pinos, 2 L298N e encoders
 │   └── fotos-videos/
 │       ├── astrofuncionando.mp4        # Vídeo do carrinho funcionando
 │       ├── carcaça do astro com motores.jpeg # Registros físicos da montagem
-│       └── conexões_cad.png            # Foto da montagem no simulador
+│       └── conexões_cad_2pontes_encoder.png  # Imagem do esquema atual
 └── software/
     └── astro/
         ├── astro.ino                   # Código principal em C++ (Servidor Web, motores e controle Bluetooth)
