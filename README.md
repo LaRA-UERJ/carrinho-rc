@@ -1,12 +1,12 @@
 # 🤖 Carrinho RC "Astro" com ESP32
 
-Repositório dedicado ao desenvolvimento do hardware, esquemas elétricos e código de controle do "Astro", um robô móvel de 4 rodas (4WD) baseado em **ESP32 DevKit V1**. O projeto utiliza uma interface web de controle imersiva e é alimentado por uma única bateria de lítio 3S3P, que move os motores e, pelo regulador da ponte H, também alimenta o ESP32.
+Repositório dedicado ao desenvolvimento do hardware, esquemas elétricos e código de controle do "Astro", um robô móvel de 4 rodas (4WD) baseado em **ESP32-32D**. O projeto utiliza uma interface web de controle imersiva e é alimentado por uma única bateria de lítio 3S3P, que move os motores e, pelo regulador da ponte H, também alimenta o ESP32.
 
 ---
 
 ## 🛠️ Componentes Utilizados
 
-- **Microcontrolador:** ESP32 DevKit V1 (30 pinos)
+- **Microcontrolador:** ESP32-32D (chip ESP32-D0WD-V3, 4 MB de flash, USB pelo CP2102 — no Windows, driver "Silicon Labs CP210x")
 - **Tração:** 4x Motores DC robustos projetados para 12V (4WD)
 - **Acionamento de Motores:** 1x Ponte H L298N (controlando os dois lados do chassi)
 - **Alimentação:** 1x Bateria de Lítio 3S3P (9 baterias: 3 em série × 3 em paralelo — 11,1V nominal, 12,6V cheia, ~9V vazia)
@@ -66,6 +66,23 @@ O controle do Astro é realizado através de uma rede Wi-Fi gerada pelo próprio
 
 - **Controles analógicos:** o analógico da esquerda é o acelerador (para cima = frente, para baixo = ré) e o da direita é a direção. Quanto mais longe do centro, mais rápido/mais fechada a curva: a página mistura os dois e manda a velocidade de cada lado (`/M?e=<esq>&d=<dir>`, de -1023 a 1023). No computador, W/A/S/D (ou setas) continuam funcionando e dá para combinar (W + D faz curva). O `PWM_MINIMO` no `astro.ino` define a menor força que ainda faz a roda girar.
 - **Feito para o celular:** em pé, parar e buzina ficam em cima e um analógico embaixo de cada polegar; deitado, o título e o status ficam numa linha só para sobrar altura para os analógicos. A área de toque de cada analógico é a coluna inteira (rótulo, círculo e porcentagem) e os 100% ficam perto da borda do círculo, para dar um controle mais fino. A legenda de teclas some em aparelhos só de toque.
+- **Controle Bluetooth direto no carrinho (menor latência):** o ESP32 recebe o controle de videogame por Bluetooth, sem passar pelo celular, usando a biblioteca [Bluepad32](https://bluepad32.readthedocs.io/en/latest/plat_arduino/). Funciona com Switch Pro Controller (e GameSir no modo Switch), Xbox Wireless, PlayStation 4/5 e controles Bluetooth de Android. Só um controle por vez. Enquanto o controle está pilotando, ele tem prioridade sobre a página, mas o botão **parar** da página sempre funciona. Com o controle conectado, o ESP32 para de procurar controles novos, porque essa busca divide o rádio com o Wi-Fi e piora a conexão.
+  - **Perda de sinal:** controles que mandam dados o tempo todo (Switch Pro, GameSir no modo Switch) são vigiados: se o carrinho ficar **300 ms** sem receber nada do controle, ele para na hora, sem esperar o Bluetooth desistir da conexão (o que leva alguns segundos). Se o controle desconectar, o carrinho também para. Depois de uma parada, só volta a andar quando você solta o analógico e os gatilhos.
+  - **Diagnóstico:** abra **http://192.168.4.1/diag** no navegador para ver o controle conectado, quantos pacotes por segundo chegam dele, quantas vezes o sinal caiu e o motivo do último reinício do ESP32. Se aparecer "QUEDA DE TENSAO (brownout)", a alimentação do ESP32 está fraca (veja os cuidados com o regulador da ponte H, acima).
+  - **Parear:** com o carrinho ligado, coloque o controle em modo de pareamento Bluetooth (no **GameSir Nova Lite 2**, use o modo **Switch**; as combinações de botões estão no [manual da GameSir](https://gamesir.com/support/manuals/gamesir-nova-lite2)). O controle vibra quando conecta, e a página mostra **🎮 nome do controle no carrinho**. Depois do primeiro pareamento, ele reconecta sozinho.
+  - **Placa na Arduino IDE:** o controle Bluetooth só existe se o código for gravado com a placa **esp32_bluepad32 → ESP32 Dev Module**. Para instalar: em *Arquivo → Preferências → URLs adicionais*, adicione `https://raw.githubusercontent.com/ricardoquesada/esp32-arduino-lib-builder/master/bluepad32_files/package_esp32_bluepad32_index.json` e instale **esp32_bluepad32** no Gerenciador de Placas. Com a placa ESP32 comum, o código compila do mesmo jeito, só que sem o controle Bluetooth (fica só a página).
+- **Controle no celular/PC (alternativa):** um controle ligado ao celular ou ao PC também funciona, lido pela Gamepad API do navegador. Use o **Chrome**: a página é `http://` e o Firefox bloqueia controles nesse caso. O navegador só "enxerga" o controle depois que você aperta um botão dele com a página aberta. Esse caminho tem mais latência que o Bluetooth direto, porque cada comando passa pelo Wi-Fi.
+- **Botões do controle** (iguais nos dois jeitos):
+
+  | No controle | Ação |
+  | :--- | :--- |
+  | **Analógico direito** | Para onde o carrinho vai: frente, ré e lados. Sozinho, anda devagar (35%) |
+  | **RT / ZR** (gatilho direito) | Acelera, até a velocidade máxima |
+  | **LT / ZL** (gatilho esquerdo) | Freia. Apertado até o fim, freio total (no Bluetooth direto, trava as rodas) |
+  | Botão de baixo (**A** no Xbox, **B** no Switch) | Buzina |
+  | Botão da direita (**B** no Xbox, **A** no Switch) | Parada de emergência. Para voltar a andar, solte o analógico e os gatilhos |
+
+  A velocidade só com o analógico fica em `VELOCIDADE_SO_ANALOGICO` (no `astro.ino` para o Bluetooth direto e no `script.js` para o controle no celular).
 - **Parada de Segurança (failsafe):** enquanto o carrinho anda (ou a buzina toca), a página repete o comando a cada 150ms. Se o ESP32 ficar 500ms sem receber a repetição (Wi-Fi caiu, celular travou, troca de aba), ele para os motores e desliga a buzina sozinho. A página também manda parar ao perder o foco.
 - **Dashboard Futurista:** A interface de controle adota uma estética sci-fi/HUD (Heads-Up Display) com esquema de cores neon e escuro, simulando um painel de comando avançado.
 - **Velocidade proporcional:** o PWM de cada lado (0-1023, 10 bits) segue o quanto o analógico foi empurrado, então não é preciso um sistema de marchas. Com a bateria 3S, o `PWM_MINIMO` de 400 deve bastar para as rodas saírem do lugar: se o carrinho der tranco com o analógico pouco empurrado, diminua; se as rodas só chiarem, aumente.
@@ -86,9 +103,9 @@ carrinho-rc/
 │       └── conexões_cad.png            # Foto da montagem no simulador
 └── software/
     └── astro/
-        ├── astro.ino                   # Código principal em C++ (Servidor Web e Controle)
+        ├── astro.ino                   # Código principal em C++ (Servidor Web, motores e controle Bluetooth)
         ├── pagina.h                    # Página de controle completa, embutida no firmware
         └── data/                       # Fonte editável da página (mesmo conteúdo do pagina.h)
             ├── index.html              # Estrutura do painel de controle (HUD)
             ├── style.css               # Estilização visual futurista
-            └── script.js               # Lógica HTTP, analógicos e teclado
+            └── script.js               # Lógica HTTP, analógicos, teclado e controle físico

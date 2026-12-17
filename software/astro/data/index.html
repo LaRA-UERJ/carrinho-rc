@@ -15,7 +15,11 @@
         <div class="hud-tag">// SISTEMA DE CONTROLE TÁTICO</div>
         <h1>Astro 4WD</h1>
         <div class="status-box">
-            Status da Conexão: <span id="status-texto" class="desconectado">Buscando Astro...</span>
+            <span class="status-rotulo">Status da Conexão: </span><span id="status-texto" class="desconectado">Buscando Astro...</span>
+        </div>
+        <!-- Controle físico (gamepad) ligado ao celular/PC -->
+        <div class="controle-box" id="controle-box" title="Ligue um controle e aperte qualquer botão dele">
+            🎮 <span id="controle-texto">Sem controle</span>
         </div>
     </header>
 
@@ -32,6 +36,7 @@
             <li class="item-buzina"><span class="tecla">F</span><span class="acao">Buzina</span></li>
         </ul>
         <div class="legenda-nota">W + A / W + D faz curva.<br>No celular, use os analógicos.</div>
+        <div class="legenda-nota">Controle: analógico dir. dirige devagar, RT acelera, LT freia, A buzina, B para tudo.</div>
     </aside>
 
     <main class="controles">

@@ -132,6 +132,28 @@ h1 {
     box-shadow: inset 0 0 18px rgba(0, 229, 255, 0.12);
 }
 
+/* Caixa do controle físico (gamepad), ao lado do status */
+.controle-box {
+    display: inline-block;
+    vertical-align: top;
+    margin: 0 0 30px 8px;
+    padding: 9px 16px;
+    font-family: var(--font-texto);
+    font-weight: 600;
+    font-size: 15px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: #7fa3b3;
+    background: linear-gradient(135deg, rgba(18, 27, 39, 0.9), rgba(10, 16, 24, 0.9));
+    border: 1px solid var(--cyan-dim);
+    clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+}
+.controle-box.ligado {
+    color: var(--lime);
+    border-color: var(--lime);
+    text-shadow: 0 0 10px var(--lime);
+}
+
 .conectado,
 .desconectado {
     font-weight: 700;
@@ -667,6 +689,7 @@ footer strong { color: var(--cyan); font-weight: 600; }
 @media (max-width: 640px) {
     body { padding: 12px 10px; }
     .status-box { margin-bottom: 18px; }
+    .controle-box { margin-bottom: 18px; }
     .controles {
         --stick: min(43vw, 230px);
         --botao: 76px;
@@ -688,6 +711,7 @@ footer strong { color: var(--cyan); font-weight: 600; }
     .controles { --stick: 42vw; --botao: 66px; gap: 16px 6px; padding: 16px 6px; }
     .stick-rotulo { font-size: 10px; letter-spacing: 1px; }
     .status-box { padding: 8px 14px; font-size: 13px; letter-spacing: 1px; }
+    .controle-box { padding: 8px 12px; font-size: 13px; letter-spacing: 1px; }
 }
 
 /* Celular deitado: tela baixa, então encolhe o cabeçalho */
@@ -698,6 +722,9 @@ footer strong { color: var(--cyan); font-weight: 600; }
     header { display: flex; align-items: center; justify-content: center; gap: 16px; margin-bottom: 8px; }
     h1 { font-size: 22px; margin: 0; letter-spacing: 4px; }
     .status-box { margin: 0; padding: 6px 16px; font-size: 13px; }
+    .controle-box { margin: 0; padding: 6px 12px; font-size: 13px; letter-spacing: 1px; }
+    h1, .status-box, .controle-box { white-space: nowrap; }
+    .status-rotulo, .texto-extra { display: none; }   /* textos longos somem para caber numa linha */
     footer { margin-top: 14px; }
     .controles {
         --stick: min(34vw, calc(100vh - 140px));
@@ -721,7 +748,11 @@ footer strong { color: var(--cyan); font-weight: 600; }
         <div class="hud-tag">// SISTEMA DE CONTROLE TÁTICO</div>
         <h1>Astro 4WD</h1>
         <div class="status-box">
-            Status da Conexão: <span id="status-texto" class="desconectado">Buscando Astro...</span>
+            <span class="status-rotulo">Status da Conexão: </span><span id="status-texto" class="desconectado">Buscando Astro...</span>
+        </div>
+        <!-- Controle físico (gamepad) ligado ao celular/PC -->
+        <div class="controle-box" id="controle-box" title="Ligue um controle e aperte qualquer botão dele">
+            🎮 <span id="controle-texto">Sem controle</span>
         </div>
     </header>
 
@@ -738,6 +769,7 @@ footer strong { color: var(--cyan); font-weight: 600; }
             <li class="item-buzina"><span class="tecla">F</span><span class="acao">Buzina</span></li>
         </ul>
         <div class="legenda-nota">W + A / W + D faz curva.<br>No celular, use os analógicos.</div>
+        <div class="legenda-nota">Controle: analógico dir. dirige devagar, RT acelera, LT freia, A buzina, B para tudo.</div>
     </aside>
 
     <main class="controles">
@@ -811,7 +843,20 @@ function comando(cmd) {
         });
 }
 
-setInterval(() => { comando('ping'); }, 1500);
+// O ping também conta qual controle Bluetooth está ligado direto no carrinho
+// (o ESP responde o nome do modelo, ou vazio se não tiver nenhum)
+let controleNoCarrinho = '';
+function ping() {
+    fetch('/ping', { signal: AbortSignal.timeout(1000) })
+        .then(r => {
+            if (!r.ok) throw new Error('ping');
+            atualizarStatus(true);
+            return r.text();
+        })
+        .then(t => { controleNoCarrinho = t.trim(); })
+        .catch(() => atualizarStatus(false));
+}
+setInterval(ping, 1500);
 
 // =====================================
 // AJUSTES DO CONTROLE
@@ -838,6 +883,8 @@ const CURVA_TECLADO = 0.6;
 // =====================================
 let analogico = { acel: 0, dir: 0 };   // -1..1 vindo dos analógicos da tela
 let teclasSeguras = new Set();         // 'F', 'B', 'L', 'R' seguras no teclado
+let controle = { acel: 0, dir: 0, escala: 1 };  // -1..1 vindo do controle físico (gamepad); escala = RT/LT
+let controleTravado = false;           // depois de um "parar", espera o controle voltar ao centro
 let motores = { esq: 0, dir: 0 };      // potência calculada: -1023 (ré) .. 1023 (frente)
 let enviado = { esq: 0, dir: 0 };      // último valor mandado ao ESP32
 let envioPendente = false;
@@ -852,16 +899,18 @@ function calcularMotores() {
     let tecladoX = (teclasSeguras.has('R') ? 1 : 0) - (teclasSeguras.has('L') ? 1 : 0);
     if (tecladoY !== 0) tecladoX *= CURVA_TECLADO;
 
-    let y = limitar(analogico.acel + tecladoY);   // + frente / - ré
-    let x = limitar(analogico.dir + tecladoX);    // + direita / - esquerda
+    let y = limitar(analogico.acel + tecladoY + controle.acel);   // + frente / - ré
+    let x = limitar(analogico.dir + tecladoX + controle.dir);     // + direita / - esquerda
     if (RE_COMO_CARRO && y < 0) x = -x;
 
     let esq = y + x;
     let dir = y - x;
     // Se algum lado passou de 100%, reduz os dois na mesma proporção
     let maior = Math.max(1, Math.abs(esq), Math.abs(dir));
+    // Velocidade do controle físico: só o analógico = devagar, RT acelera, LT freia
+    let escala = controle.escala;
     // Arredonda em passos de 2% para não mandar comando a cada pixel
-    let passo = v => Math.round(v / maior * 50) / 50;
+    let passo = v => Math.round(v / maior * escala * 50) / 50;
     return {
         y, x,
         esq: Math.round(passo(esq) * 1023),
@@ -922,11 +971,11 @@ function mostrarTelemetria(r) {
     mostrarBarra('barra-esq', r.esq);
     mostrarBarra('barra-dir', r.dir);
 
-    // Pelo teclado, a manopla também se mexe para mostrar o comando
+    // Pelo teclado ou pelo controle físico, a manopla da tela também se mexe
     let tecladoY = (teclasSeguras.has('F') ? 1 : 0) - (teclasSeguras.has('B') ? 1 : 0);
     let tecladoX = (teclasSeguras.has('R') ? 1 : 0) - (teclasSeguras.has('L') ? 1 : 0);
-    stickAcel.mostrar(-tecladoY);
-    stickDir.mostrar(tecladoX);
+    stickAcel.mostrar(-limitar(tecladoY + controle.acel));
+    stickDir.mostrar(limitar(tecladoX + controle.dir));
 }
 
 // =====================================
@@ -1009,6 +1058,8 @@ let stickDir  = criarAnalogico('stick-dir',  'x', (v) => { analogico.dir = v;  a
 function pararMovimento() {
     teclasFisicas = {};
     teclasSeguras.clear();
+    controle = { acel: 0, dir: 0, escala: 1 };
+    controleTravado = true;   // o controle físico só volta a mandar depois de soltar tudo
     stickAcel.soltar();
     stickDir.soltar();
     analogico = { acel: 0, dir: 0 };
@@ -1128,6 +1179,135 @@ document.addEventListener('keyup', (e) => {
     if (tecla === ' ') removerDestaque('btn-S');
     if (tecla === 'f') desligarBuzina();
 });
+
+// =====================================
+// CONTROLE FÍSICO (gamepad): XInput, DInput, Switch Pro, GameSir...
+// =====================================
+// O navegador (Gamepad API) entrega qualquer controle ligado ao celular ou PC
+// por Bluetooth, cabo USB ou receptor 2.4G. Controles XInput (Xbox e GameSir
+// no modo Xbox/PC), Switch Pro e os de Android por Bluetooth chegam com o
+// mapeamento "standard". Controles DInput genéricos podem chegar sem ele: aí
+// os mesmos números são usados, que costumam bater, mas podem variar.
+// Obs.: por privacidade, o navegador só mostra o controle depois que algum
+// botão dele é apertado com a página aberta.
+//
+//   Analógico DIREITO: para onde o carrinho vai (frente, ré e lados), devagar
+//   RT / ZR (gatilho direito): acelera, até a velocidade máxima
+//   LT / ZL (gatilho esquerdo): freia (apertado até o fim = para)
+//   Botão de baixo (A no Xbox, B no Switch): buzina
+//   Botão da direita (B no Xbox, A no Switch): parada de emergência
+// (mesmo jeito do controle Bluetooth ligado direto no carrinho, no astro.ino)
+const ZONA_MORTA_CONTROLE = 0.15;     // analógicos físicos costumam ter folga ("drift")
+const VELOCIDADE_SO_ANALOGICO = 0.35; // só com o analógico, anda a 35%; o RT leva até 100%
+const FREIO_TOTAL = 0.9;              // LT acima de 90%: para
+
+const MAPA = {          // índices do mapeamento "standard" (W3C)
+    eixoX: 2,           // analógico direito, horizontal
+    eixoY: 3,           // analógico direito, vertical (para cima = negativo)
+    gatilhoFreio: 6,    // LT / ZL
+    gatilhoAcel: 7,     // RT / ZR
+    buzina: 0,          // botão de baixo
+    emergencia: 1       // botão da direita
+};
+
+let botoesControle = { buzina: false, emergencia: false };
+let controleMostrado = undefined;
+
+function eixoControle(gp, i) {
+    let v = gp.axes[i] || 0;
+    if (Math.abs(v) < ZONA_MORTA_CONTROLE) return 0;
+    return Math.sign(v) * (Math.abs(v) - ZONA_MORTA_CONTROLE) / (1 - ZONA_MORTA_CONTROLE);
+}
+function botaoControle(gp, i) {        // 0..1 (gatilhos são analógicos)
+    let b = gp.buttons[i];
+    return b ? (b.value || (b.pressed ? 1 : 0)) : 0;
+}
+function apertado(gp, i) {
+    let b = gp.buttons[i];
+    return !!(b && b.pressed);
+}
+
+function tipoControle(gp) {
+    let id = gp.id.toLowerCase();
+    if (/057e|pro controller|switch/.test(id)) return 'Switch Pro';
+    if (/xinput|xbox|045e/.test(id)) return 'XInput';
+    if (gp.mapping === 'standard') return 'Controle';
+    return 'DInput';
+}
+
+// Mostra no topo o controle em uso: o ligado no celular/PC ou o ligado
+// direto no carrinho por Bluetooth
+function mostrarControle(gp) {
+    let chave = gp ? 'gp:' + gp.id : 'bt:' + controleNoCarrinho;
+    if (chave === controleMostrado) return;
+    controleMostrado = chave;
+    let caixa = document.getElementById('controle-box');
+    let texto = document.getElementById('controle-texto');
+    let principal, extra, dica;
+    if (gp) {
+        principal = tipoControle(gp); extra = ' conectado'; dica = gp.id;
+    } else if (controleNoCarrinho) {
+        principal = controleNoCarrinho; extra = ' no carrinho';
+        dica = 'Controle Bluetooth ligado direto no carrinho: ' + controleNoCarrinho;
+    } else {
+        principal = 'Sem controle'; extra = '';
+        dica = 'Pareie o controle com o carrinho ou ligue-o no celular e aperte um botão';
+    }
+    caixa.classList.toggle('ligado', !!(gp || controleNoCarrinho));
+    // a parte "extra" fica num span à parte para sumir no celular deitado (falta espaço)
+    texto.textContent = principal;
+    if (extra) {
+        let span = document.createElement('span');
+        span.className = 'texto-extra';
+        span.textContent = extra;
+        texto.appendChild(span);
+    }
+    caixa.title = dica;
+}
+
+function lerControle() {
+    let gp = Array.from(navigator.getGamepads ? navigator.getGamepads() : [])
+        .find(g => g && g.connected) || null;
+    mostrarControle(gp);
+
+    let novo = { acel: 0, dir: 0, escala: 1 };
+    let buzina = false, emergencia = false, freio = 0, acelerador = 0;
+    if (gp) {
+        let y = -eixoControle(gp, MAPA.eixoY);
+        let x = eixoControle(gp, MAPA.eixoX);
+        acelerador = botaoControle(gp, MAPA.gatilhoAcel);
+        freio = botaoControle(gp, MAPA.gatilhoFreio);
+        let escala = (VELOCIDADE_SO_ANALOGICO + (1 - VELOCIDADE_SO_ANALOGICO) * acelerador) * (1 - freio);
+        if (freio < FREIO_TOTAL && (y !== 0 || x !== 0)) novo = { acel: y, dir: x, escala };
+        buzina = apertado(gp, MAPA.buzina);
+        emergencia = apertado(gp, MAPA.emergencia);
+    }
+
+    // Parada de emergência: para tudo na hora que aperta
+    if (emergencia && !botoesControle.emergencia) { pararMovimento(); destacar('btn-S'); }
+    if (!emergencia && botoesControle.emergencia) removerDestaque('btn-S');
+    if (buzina && !botoesControle.buzina) ligarBuzina();
+    if (!buzina && botoesControle.buzina) desligarBuzina();
+    botoesControle = { buzina, emergencia };
+
+    // Depois de um "parar" (emergência, botão da tela, troca de aba...), o controle
+    // só volta a mandar movimento quando o analógico e os gatilhos voltam ao centro
+    if (controleTravado) {
+        if (emergencia || novo.acel !== 0 || novo.dir !== 0 || acelerador > 0.05 || freio > 0.05) {
+            novo = { acel: 0, dir: 0, escala: 1 };
+        } else {
+            controleTravado = false;
+        }
+    }
+
+    if (Math.abs(novo.acel - controle.acel) > 0.005 || Math.abs(novo.dir - controle.dir) > 0.005 ||
+        Math.abs(novo.escala - controle.escala) > 0.005) {
+        controle = novo;
+        atualizarMotores();
+    }
+    requestAnimationFrame(lerControle);
+}
+requestAnimationFrame(lerControle);
 
     </script>
 </body>
