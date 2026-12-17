@@ -55,6 +55,18 @@ Os motores do lado esquerdo estão ligados em paralelo nas saídas OUT1 e OUT2. 
 | **HC-SR04 (Echo)** | GPIO **35** | Protegido por Divisor de Tensão (1kΩ + 2kΩ para o GND) (reservado) |
 | **Buzzer (+)** | GPIO **23** | Buzina (botão da página / tecla F) |
 
+### 4. Fios dos motores com encoder
+Cada motor tem 6 fios. As cores foram conferidas no motor montado e são as mesmas do esquema no Fritzing (`hardware/cad/`).
+
+| Cor do fio | Função | Onde liga |
+| :--- | :--- | :--- |
+| **Vermelho** | Motor + | Saída da Ponte H (OUT) |
+| **Preto** | Motor − | Saída da Ponte H (OUT) |
+| **Azul** | VCC do encoder | **3V3** do ESP32 (não use 5V: os sinais A/B sairiam em 5V e os pinos do ESP32 só aguentam 3,3V) |
+| **Verde** | GND do encoder | GND comum |
+| **Amarelo** | Sinal A | Pino de entrada do ESP32 |
+| **Branco** | Sinal B | Pino de entrada do ESP32 |
+
 ---
 
 ## 💻 Software e Interface
